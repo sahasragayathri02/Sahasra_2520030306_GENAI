@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Week 10 · Transformer Comparison</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;background:#f5f7fb;color:#172033;font-family:Arial,sans-serif}
+    .wrap{max-width:1050px;margin:38px auto;padding:0 18px}
+    header{background:#172554;color:white;padding:28px;border-radius:18px;margin-bottom:20px}
+    h1{margin:0 0 8px;font-size:28px} header p{margin:0;color:#dbeafe;line-height:1.5}
+    .panel{background:white;border:1px solid #e5eaf2;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 5px 18px #15254a0b}
+    label{display:block;font-weight:700;margin:14px 0 7px}
+    textarea,input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
+    textarea{min-height:75px;resize:vertical}
+    button{border:0;border-radius:9px;padding:12px 17px;margin:14px 8px 0 0;background:#2563eb;color:white;font-weight:700;cursor:pointer}
+    button.secondary{background:#334155} button:disabled{opacity:.55;cursor:wait}
+    .hint{font-size:13px;color:#64748b;line-height:1.5}
+    .results{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+    .model{border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fbfdff;min-height:120px}
+    .model h3{margin:0 0 10px;color:#1e3a8a}.answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0f172a;color:#e2e8f0;padding:15px;border-radius:10px;overflow:auto}
+    #status{color:#475569;margin-top:12px}.error{color:#b91c1c}
+    table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:9px;border-bottom:1px solid #e2e8f0;text-align:left}
+    @media(max-width:600px){.wrap{margin:18px auto}.panel{padding:16px}h1{font-size:23px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Week 10: Transformer Model Comparison</h1>
+    <p>Compare BERT, DistilGPT-2 and Flan-T5 on DSA questions using one FastAPI application.</p>
+  </header>
+
+  <section class="panel">
+    <h2>Try the models</h2>
+    <label for="bertText">BERT sentence (must contain [MASK])</label>
+    <textarea id="bertText">The data structure that uses LIFO order is a [MASK].</textarea>
+    <div class="hint">BERT predicts the missing word. Keep the token [MASK] in the sentence.</div>
+
+    <label for="question">Question or sentence for GPT-2 and Flan-T5</label>
+    <textarea id="question">Which data structure uses LIFO order?</textarea>
+
+    <label for="context">Optional context (shared facts)</label>
+    <textarea id="context" placeholder="Example: A stack follows Last In, First Out order."></textarea>
+
+    <button id="compareBtn" onclick="compareModels()">Compare models</button>
+    <button class="secondary" id="goldenBtn" onclick="runGolden()">Run golden test</button>
+    <div id="status" role="status">The first request may take a little longer while the models finish loading.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Model outputs</h2>
+    <div class="results">
+      <div class="model"><h3>BERT · Fill-mask</h3><div id="bertOut" class="answer">Waiting for input…</div></div>
+      <div class="model"><h3>DistilGPT-2 · Text generation</h3><div id="gptOut" class="answer">Waiting for input…</div></div>
+      <div class="model"><h3>Flan-T5 · Text-to-text</h3><div id="flanOut" class="answer">Waiting for input…</div></div>
+    </div>
+    <h3>Raw response</h3><pre id="raw">No response yet.</pre>
+  </section>
+
+  <section class="panel" id="goldenPanel">
+    <h2>Golden-set evaluation</h2>
+    <p class="hint">Tests five predefined DSA questions and compares each model's first answer with the expected answer.</p>
+    <div id="scores">Run the golden test to see the scores.</div>
+  </section>
+</div>
+<script>
+async function compareModels(){
+  const btn=document.getElementById('compareBtn'), status=document.getElementById('status');
+  btn.disabled=true; status.textContent='Running all three models…';
+  try{
+    const response=await fetch('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bert_text:document.getElementById('bertText').value,
+        text:document.getElementById('question').value,context:document.getElementById('context').value})});
+    const data=await response.json(); if(!response.ok) throw new Error(JSON.stringify(data));
+    document.getElementById('bertOut').textContent=(data.bert||[]).map(x=>`${x.token}  (probability: ${x.p})`).join('\\n')+`\\nTime: ${data.bert_ms} ms`;
+    document.getElementById('gptOut').textContent=(data.gpt2||'')+`\\nTime: ${data.gpt2_ms} ms`;
+    document.getElementById('flanOut').textContent=(data.flan||'')+`\\nTime: ${data.flan_ms} ms`;
+    document.getElementById('raw').textContent=JSON.stringify(data,null,2);
+    status.textContent='Comparison complete.';
+  }catch(e){status.textContent='Error: '+e.message;status.className='error';}
+  finally{btn.disabled=false;}
+}
+async function runGolden(){
+  const btn=document.getElementById('goldenBtn'), status=document.getElementById('status');
+  btn.disabled=true;status.textContent='Running the five-question golden set…';
+  try{
+    const response=await fetch('/golden');const data=await response.json();if(!response.ok)throw new Error(JSON.stringify(data));
+    let html=`<p><b>Scores:</b> BERT ${data.score.bert}/${data.total} · DistilGPT-2 ${data.score.gpt2}/${data.total} · Flan-T5 ${data.score.flan}/${data.total}</p>`;
+    html+='<div style="overflow-x:auto"><table><thead><tr><th>Question</th><th>Expected</th><th>BERT</th><th>GPT-2</th><th>Flan-T5</th></tr></thead><tbody>';
+    for(const r of data.rows) html+=`<tr><td>${r.question}</td><td>${r.expected}</td><td>${r.bert} ${r.hits.bert?'✓':'✗'}</td><td>${r.gpt2} ${r.hits.gpt2?'✓':'✗'}</td><td>${r.flan} ${r.hits.flan?'✓':'✗'}</td></tr>`;
+    html+='</tbody></table></div>';document.getElementById('scores').innerHTML=html;
+    document.getElementById('raw').textContent=JSON.stringify(data,null,2);status.textContent='Golden-set test complete.';
+  }catch(e){status.textContent='Error: '+e.message;status.className='error';}
+  finally{btn.disabled=false;}
+}
+</script>
+</body>
+</html>
